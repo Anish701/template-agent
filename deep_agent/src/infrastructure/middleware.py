@@ -978,14 +978,38 @@ def _build_summarization_middleware(
 
     defaults = compute_summarization_defaults(model)
     trigger = defaults["trigger"]
+    keep = defaults["keep"]
     if trigger[0] == "fraction":
         trigger = ("fraction", threshold)
+        # Low demo thresholds also need a smaller recent-history budget.
+        # Preserve the standard 10% retention for normal thresholds.
+        keep = ("fraction", min(0.10, threshold / 10)) if threshold < 0.50 else keep
 
-    return SummarizationMiddleware(
+    engine = SummarizationMiddleware
+    if settings.COMPACTION_MANUAL_DEMO:
+
+        class ManualDemoSummarizationMiddleware(SummarizationMiddleware):
+            @property
+            def name(self) -> str:
+                # Replace the built-in middleware rather than registering both.
+                return "SummarizationMiddleware"
+
+            def _should_summarize(self, messages: list[Any], total_tokens: int) -> bool:
+                # The manual tool checks the shared engine's token thresholds
+                # independently. Keep automatic compaction from racing it.
+                return False
+
+        engine = ManualDemoSummarizationMiddleware
+        logger.warning(
+            "Manual compaction demo: automatic trigger paused; "
+            "compact_conversation retains its token eligibility and history budget"
+        )
+
+    return engine(
         model=model,
         backend=backend,
         trigger=trigger,
-        keep=defaults["keep"],
+        keep=keep,
         trim_tokens_to_summarize=None,
         truncate_args_settings=defaults["truncate_args_settings"],
     )

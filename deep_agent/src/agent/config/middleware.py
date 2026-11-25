@@ -22,7 +22,7 @@ from deep_agent.utils.pylogger import get_python_logger
 
 logger = get_python_logger()
 
-CompactionThreshold = Annotated[float, Field(ge=0.50, le=0.90)]
+CompactionThreshold = Annotated[float, Field(ge=0.01, le=0.90)]
 
 
 class SummarizationToolConfig(BaseModel):

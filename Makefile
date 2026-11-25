@@ -101,6 +101,7 @@ local-with-mock:
 	@echo "  Terminal 1: make mock-mcp"
 	@echo "  Terminal 2: make local"
 
+local: export COMPACTION_MANUAL_DEMO = true
 local:
 	@echo "Setting up local environment..."
 	@test -f .env 2>/dev/null || (echo "Creating .env from .env.example..." && cp .env.example .env 2>/dev/null) || true

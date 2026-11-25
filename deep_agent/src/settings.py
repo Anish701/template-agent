@@ -113,6 +113,7 @@ class Settings(BaseSettings):
     )
 
     # ── Model ─────────────────────────────────────────────────────────
+    COMPACTION_MANUAL_DEMO: bool = Field(default=False)
     MAX_OUTPUT_TOKENS: int = Field(default=8192)
     CLAUDE_LOCATION: Optional[str] = Field(default=None)
     GEMINI_LOCATION: Optional[str] = Field(default=None)

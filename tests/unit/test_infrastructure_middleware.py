@@ -937,7 +937,7 @@ class TestBuildAutomaticSummarization:
         ]
         assert summarizers == [middleware]
 
-    @pytest.mark.parametrize("threshold", [0.50, 0.75, 0.90])
+    @pytest.mark.parametrize("threshold", [0.01, 0.05, 0.50, 0.75, 0.90])
     def test_config_passed_to_engine(self, threshold):
         """Use configured fractions and preserve the full summary input."""
         model, backend = MagicMock(), MagicMock()
@@ -952,7 +952,7 @@ class TestBuildAutomaticSummarization:
             model=model,
             backend=backend,
             trigger=("fraction", threshold),
-            keep=("fraction", 0.10),
+            keep=("fraction", threshold / 10 if threshold < 0.50 else 0.10),
             trim_tokens_to_summarize=None,
             truncate_args_settings={
                 "trigger": ("fraction", 0.85),

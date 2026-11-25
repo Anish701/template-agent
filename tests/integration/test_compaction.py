@@ -52,10 +52,10 @@ def _compact_call(input_tokens: int) -> AIMessage:
     )
 
 
-def _build_agent(tmp_path, responses, threshold=0.85):
+def _build_agent(tmp_path, responses, threshold=0.85, max_input_tokens=100000):
     """Build a local graph with shared compaction middleware and checkpoints."""
     model = RecordingChatModel(
-        responses=responses, profile={"max_input_tokens": 100000}
+        responses=responses, profile={"max_input_tokens": max_input_tokens}
     )
     # The library trusts reported usage only when its provider matches the model.
     for response in responses:
@@ -185,3 +185,88 @@ async def test_summary_failure_returns_tool_error_without_losing_history(
     assert "summary unavailable" in tool_result.content
     assert not (await graph.aget_state(config)).values.get("_summarization_event")
     assert all(message in result["messages"] for message in history)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("manual", [True, False])
+async def test_one_percent_token_trigger_on_million_token_model(tmp_path, manual):
+    """Exercise demo thresholds using the configured Gemini input capacity."""
+    responses = ([_compact_call(6000)] if manual else []) + [
+        AIMessage(content="Project codename is Lantern."),
+        AIMessage(content="Continuing after compaction."),
+    ]
+    graph, model, _ = _build_agent(
+        tmp_path, responses, threshold=0.01, max_input_tokens=1048576
+    )
+    history = _history()[:3] if manual else _history()
+    config = {"configurable": {"thread_id": "one-percent-demo"}}
+    await graph.ainvoke(
+        {
+            "messages": [
+                *history,
+                HumanMessage(
+                    content="compact this conversation" if manual else "Continue."
+                ),
+            ]
+        },
+        config,
+    )
+    state = (await graph.aget_state(config)).values
+    assert state["_summarization_event"]["cutoff_index"] > 0
+    assert history[0] in state["messages"]
+    assert history[0] not in model.requests[-1]
+    assert (
+        "Project codename is Lantern"
+        in state["_summarization_event"]["summary_message"].content
+    )
+    assert len(list((tmp_path / "conversation_history").glob("*.md"))) == 1
+    if manual:
+        result = next(m for m in state["messages"] if isinstance(m, ToolMessage))
+        assert "Conversation compacted" in result.content
+
+
+@pytest.mark.asyncio
+async def test_manual_demo_does_not_auto_compact_before_tool(tmp_path, monkeypatch):
+    """Provider overhead may exceed the auto trigger before the user calls compact."""
+    from deep_agent.src.infrastructure.middleware import settings
+
+    monkeypatch.setattr(settings, "COMPACTION_MANUAL_DEMO", True)
+    long_reply = AIMessage(
+        content="Lantern project requirements. " * 500,
+        usage_metadata={
+            "input_tokens": 7000,
+            "output_tokens": 5000,
+            "total_tokens": 12000,
+        },
+    )
+    graph, model, _ = _build_agent(
+        tmp_path,
+        [
+            long_reply,
+            _compact_call(12000),
+            AIMessage(content="Project Lantern; budget $42,000."),
+            AIMessage(content="Conversation compacted."),
+        ],
+        threshold=0.01,
+        max_input_tokens=1048576,
+    )
+    config = {"configurable": {"thread_id": "manual-demo-no-race"}}
+    await graph.ainvoke(
+        {
+            "messages": [
+                HumanMessage(content="Write the Lantern requirements. Budget $42,000.")
+            ]
+        },
+        config,
+    )
+    assert not (await graph.aget_state(config)).values.get("_summarization_event")
+
+    result = await graph.ainvoke(
+        {"messages": [HumanMessage(content="Call compact_conversation now.")]}, config
+    )
+    state = (await graph.aget_state(config)).values
+    tool_result = next(m for m in result["messages"] if isinstance(m, ToolMessage))
+    assert "Conversation compacted" in tool_result.content
+    assert state["_summarization_event"]["cutoff_index"] > 0
+    assert len(list((tmp_path / "conversation_history").glob("*.md"))) == 1
+    assert any("Project Lantern; budget $42,000" in m.text for m in model.requests[-1])

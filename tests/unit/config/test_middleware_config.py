@@ -103,7 +103,7 @@ class TestResolveMiddleware:
             == 0.60
         )
 
-    @pytest.mark.parametrize("threshold", [0.50, 0.90])
+    @pytest.mark.parametrize("threshold", [0.01, 0.50, 0.90])
     def test_compaction_bounds(self, threshold):
         """Accept both supported threshold boundaries."""
         resolved = resolve_middleware(
@@ -111,7 +111,9 @@ class TestResolveMiddleware:
         )
         assert resolved.compaction_threshold == threshold
 
-    @pytest.mark.parametrize("threshold", [0.49, 0.91, None, "invalid", float("nan")])
+    @pytest.mark.parametrize(
+        "threshold", [0, 0.009, 0.91, None, "invalid", float("nan")]
+    )
     def test_compaction_rejects_invalid_values(self, threshold):
         """Reject out-of-range and malformed global or per-agent thresholds."""
         with pytest.raises(ValidationError):
